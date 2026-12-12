@@ -1,19 +1,20 @@
 # EdgePanel
 
-**Sleek, zero-overhead edge app launcher for iOS 15.0 – 26.x (Rootless).**  
+**Sleek, zero-overhead edge app launcher for iOS 15.0 – 26.x (Rootless). (Guaranteed to work on iOS 18... probably)**  
 **Лёгкая и быстрая боковая панель быстрого запуска приложений для iOS 15.0 – 26.x (Rootless). (гарантированная работа на ios-18 и то не точно)**
 
 ---
 
-[🇺🇸 English](#-english) • [🇷🇺 Русский](#-русский)
+[🇺🇸 English](#english) • [🇷🇺 Русский](#русский)
 
 ---
-
 
 ## English
 
 ### About the Project
 **EdgePanel** is a side quick-launch app panel for iOS 15.0 – 26.x (Rootless). It was originally conceived as a standalone component for another project in a neighboring repository, but I decided to rework it into the classic pull-out panels from early Java touchscreen phones—like the Samsung Star—and reimagined it in Apple's aesthetic with all that "liquid glass" (liquid ass, as we joke) and blur at every step. The tweak is designed around running on system timings (events)—I just enjoy calling it that))—with zero battery and memory overhead while idle (though no promises).
+
+Forgot to mention: the project itself was built on pure enthusiasm, a Vkusno — i tochka sock sandwich (late 2026 edition), and free Claude Sonnet limits. And yeah, the author is no saint to lie to users claiming the tweak was handwritten from scratch.
 
 ### Key Features
 * **0% Idle Load & RAM Savings:** While the panel is closed, only a lightweight flat trigger tab sits at the edge of the screen with no live blur or background timers. Glass backdrops, the all-apps grid, and search are created on the fly when opened and completely unloaded from memory upon closing.
@@ -47,7 +48,6 @@
 
 > **Important Note:** The only test device the author owns is an **iPhone 11 on iOS 18 with the Dopamine 3.0 jailbreak**. Stable operation is confirmed on this specific setup; support for **iOS 26 and above**, **iOS 17 and below**, as well as other iPhone models is implemented via safe runtime checks, but **is not guaranteed** due to the lack of physical devices for testing.
 
-
 ---
 
 ## Русский
@@ -55,7 +55,7 @@
 ### О проекте
 **EdgePanel** — это боковая панель быстрого запуска приложений для iOS 15.0 – 26.x (Rootless), она была задуманна как отдельный компонент для другого проекта из соседнего репозитория, но решил переделовать его под классические выдвижные панели первых сенсорных телефонов на java, по типу телефонов samsung star и была переосмысленная в эстетике Apple с этими вашими жидкими задницами и блюром на каждом шагу. Твик спроектирован с упором на работу на таймингах (событиях) мне просто по кайфу так называть)) системы и нулевой нагрузки на батарею и память в режиме покоя(но это не точно).
 
-Забыл написать, сам проект был сделан на энтузиазме и за бутерброда из носка вкусно и точка (конца 2026 года) и лимитов бесплатного claude sonnet 5.5. и да автор не святоша чтобы врать пользователю, что твик был написан его руками.
+Забыл написать, сам проект был сделан на энтузиазме (из-за поста daniel myslivets про переделку explorer'a от windows 95) за бутерброда из носка вкусно и точка (конца 2026 года) и лимитов бесплатного claude sonnet 5.5. и да автор не святоша чтобы врать пользователю, что твик был написан его руками.
 
 ### Основные возможности
 * **0% нагрузки в покое и экономия ОЗУ:** пока панель закрыта, у края экрана находится только лёгкий плоский язычок без живого размытия и фоновых таймеров. Стеклянные подложки, сетка всех приложений и поиск создаются в момент открытия и полностью выгружаются из памяти при закрытии.
@@ -87,4 +87,4 @@
 * **Архитектура:** `arm64`, `arm64e`
 * **Сборка:** [Theos](https://theos.dev) (`THEOS_PACKAGE_SCHEME=rootless make package`)
 
-> **Важное примечание:** из тестовых устройств у автора в наличии есть только **iPhone 11 на iOS 18 с джейлбрейком Dopamine 3.0**. Стабильная работа подтверждена именно на этой конфигурации; поддержка **iOS 26 и выше**, **iOS 17 и ниже**, а также других моделей iPhone заложена через безопасные проверки в рантайме, но **не гарантируется** из-за отсутствия физических устройств для проверки. Я вас предубреждал!!!)
+> **Важное примечание:** из тестовых устройств у автора в наличии есть только **iPhone 11 на iOS 18 с джейлбрейком Dopamine 3.0**. Стабильная работа подтверждена именно на этой конфигурации; поддержка **iOS 26 и выше**, **iOS 17 и ниже**, а также других моделей iPhone заложена через безопасные проверки в рантайме, но **не гарантируется** из-за отсутствия физических устройств для проверки.
