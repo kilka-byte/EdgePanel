@@ -9,12 +9,12 @@
 
 ---
 
-## 🇺🇸 English
+## English
 
 ### Overview
 **EdgePanel** brings the classic touch-screen side launcher experience to modern iOS, reimagined with Apple's native design language, **Liquid Glass** support (iOS 26+), Home Screen icon tinting synchronization (iOS 18+), and a strict **zero-idle overhead** architecture that preserves battery life and RAM.
 
-### ✨ Key Features
+### Key Features
 * **Zero-Idle Overhead & Memory Efficiency:** When closed, only a lightweight flat trigger strip sits at the screen edge without active blur layers or background timers. Blur views, app drawers, and search controllers are allocated strictly on demand and completely unloaded upon dismissal.
 * **Native iOS Materials (Blur & Liquid Glass):** Uses continuous-corner `UIBlurEffect` on iOS 15–18 and automatically switches to native runtime `UIGlassEffect` (**Liquid Glass**) on iOS 26+.
 * **Home Screen Icon Sync (iOS 18+):** When set to the *System* theme, EdgePanel reads your Home Screen's active icon configuration — automatically mirroring **Tinted**, **Dark**, or **Large Icons** (with hidden labels) directly from SpringBoard.
@@ -31,14 +31,14 @@
 * **21 Native Languages:** Automatic localization (`en`, `ru`, `uk`, `be`, `kk`, `fr`, `de`, `es`, `it`, `pt-BR`, `tr`, `pl`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `ar`, `he`, `th`, `vi`, `hi`).
 * **Built-in Bootloop Guard:** Automatically disables the tweak after 3 consecutive SpringBoard crashes (`ep_off`).
 
-### 👆 Gestures & Controls
+### Gestures & Controls
 * **Tap or Swipe Inward** on the edge strip — open the quick-launch panel.
 * **Long-Press & Drag** the edge strip — relocate it to the left or right edge and adjust vertical height.
 * **Swipe Toward the Edge** or **Tap Outside** — close the panel.
 * **Grid Button (`2×2`)** — open the full searchable app drawer.
 * **Pencil Button** — enter edit mode to add, remove, or drag-and-drop reorder pinned icons.
 
-### 📱 Compatibility & Building
+### Compatibility & Building
 * **Tested On:** iPhone 11 running iOS 18 with Dopamine 3.0
 * **Target Range:** iOS 15.0 – 26.x (Rootless jailbreaks: Dopamine, Palera1n)
 * **Architectures:** `arm64`, `arm64e`
@@ -48,12 +48,12 @@
 
 ---
 
-## 🇷🇺 Русский
+## Русский
 
 ### О проекте
 **EdgePanel** — это боковая панель быстрого запуска приложений для iOS 15.0 – 26.x (Rootless), вдохновлённая классическими выдвижными панелями первых сенсорных телефонов и переосмысленная в эстетике Apple iOS 18 и **iOS 26 Liquid Glass**. Твик спроектирован с упором на детерминированную архитектуру и **нулевую нагрузку на батарею и память в режиме покоя**.
 
-### ✨ Основные возможности
+### Основные возможности
 * **0% нагрузки в покое и экономия ОЗУ:** пока панель закрыта, у края экрана находится только лёгкий плоский язычок без живого размытия и фоновых таймеров. Стеклянные подложки, сетка всех приложений и поиск создаются строго в момент открытия и полностью выгружаются из памяти при закрытии.
 * **Нативные материалы iOS (Blur и Liquid Glass):** на iOS 15–18 используется системное размытие с непрерывным скруглением углов, а на iOS 26+ автоматически подключается нативный эффект **Liquid Glass** (`UIGlassEffect`).
 * **Синхронизация с рабочим столом (iOS 18+):** в режиме «Как в системе» твик считывает конфигурацию значков главного экрана и автоматически повторяет **Тонированные цветом**, **Тёмные** или **Крупные иконки** (без текстовых подписей) прямо с рабочего стола iPhone.
@@ -70,14 +70,14 @@
 * **21 язык интерфейса:** автоматический выбор языка по настройкам iPhone (`ru`, `en`, `uk`, `be`, `kk`, `fr`, `de`, `es`, `it`, `pt-BR`, `tr`, `pl`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `ar`, `he`, `th`, `vi`, `hi`).
 * **Защита от бутлупа:** встроенный предохранитель автоматически отключает твик после 3 неудачных запусков SpringBoard (`ep_off`).
 
-### 👆 Жесты и управление
+### Жесты и управление
 * **Короткий тап или свайп от края внутрь** — открыть панель быстрого запуска.
 * **Долгое удержание и перетаскивание язычка** — перенести полоску на левый или правый край и выбрать высоту.
 * **Свайп обратно к краю** или **тап по экрану** — закрыть панель.
 * **Кнопка сетки (`2×2`)** — открыть список всех установленных приложений с поиском.
 * **Кнопка карандаша** — режим редактирования (добавление, удаление и сортировка значков).
 
-### 📱 Совместимость и сборка
+### Совместимость и сборка
 * **Протестировано на:** iPhone 11 с iOS 18 и Dopamine 3.0
 * **Целевой диапазон:** iOS 15.0 – 26.x (Rootless: Dopamine, Palera1n)
 * **Архитектуры:** `arm64`, `arm64e`
