@@ -1,6 +1,6 @@
 Package: com.ilka.edgepanel
 Name: EdgePanel
-Version: 0.2.3
+Version: 1.0.0
 Architecture: iphoneos-arm
 Description: Edge panel for iPhone
 Maintainer: ilka
