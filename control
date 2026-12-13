@@ -1,9 +1,9 @@
-Package: com.ilya.edgepanel
+Package: com.ilka.edgepanel
 Name: EdgePanel
 Version: 0.2.3
 Architecture: iphoneos-arm
 Description: Edge panel for iPhone
-Maintainer: ilya
-Author: ilya
+Maintainer: ilka
+Author: ilka
 Section: Tweaks
 Depends: mobilesubstrate (>= 0.9.5000), preferenceloader
