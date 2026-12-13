@@ -323,6 +323,42 @@ static UIImage *EPHomeScreenIcon(NSString *bid, EPIconLook look, id appearance, 
     return nil;
 }
 
+// Читает BOOL/NSInteger-геттер, проверив тип: вызывать его как id (EPGet) нельзя
+static BOOL EPReadNumber(id target, NSString *name, NSInteger *out) {
+    SEL sel = NSSelectorFromString(name);
+    if (![target respondsToSelector:sel]) return NO;
+    char type = [target methodSignatureForSelector:sel].methodReturnType[0];
+    if (type == 'B' || type == 'c') *out = ((BOOL (*)(id, SEL))objc_msgSend)(target, sel);
+    else if (type == 'q' || type == 'Q') *out = ((NSInteger (*)(id, SEL))objc_msgSend)(target, sel);
+    else return NO;
+    return YES;
+}
+
+// Тёмная ли подложка рабочего стола («солнце» или тёмные значки)
+static BOOL EPHomeBackdropDark(void) {
+    id appearance = nil;
+    UIColor *tint = nil;
+    EPIconLook look = EPHomeLook(&appearance, &tint);
+    NSMutableArray *targets = [NSMutableArray array];
+    if (appearance) [targets addObject:appearance];
+    id conf = EPHomeProperty(@[@"effectiveIconImageStyleConfiguration", @"currentIconImageStyleConfiguration"]);
+    if (conf) [targets addObject:conf];
+    id ic = EPSharedIconController(), mgr = EPGet(ic, @"iconManager");
+    if (ic) [targets addObject:ic];
+    if (mgr) [targets addObject:mgr];
+    if ([ic isKindOfClass:UIViewController.class])
+        for (UIViewController *p = [(UIViewController *)ic parentViewController]; p; p = p.parentViewController) [targets addObject:p];
+    // Имена флага «солнца» предположительные: уточняются по ep_dim.txt
+    NSArray *flags = @[@"isWallpaperDimmed", @"wallpaperDimmed", @"isWallpaperDimmingEnabled",
+                       @"wallpaperDimmingEnabled", @"dimsWallpaper", @"prefersDimmedWallpaper"];
+    NSInteger value = 0;
+    for (id target in targets)
+        for (NSString *name in flags)
+            if (EPReadNumber(target, name, &value) && value) return YES;
+    if (EPReadNumber(appearance, @"userInterfaceStyle", &value) && value == UIUserInterfaceStyleDark) return YES;
+    return look == EPIconLookDark;
+}
+
 // Программное тонирование: обесцветить, умножить на оттенок, вернуть исходную альфу
 static UIImage *EPTintIcon(UIImage *img, UIColor *tint) {
     CGRect r = (CGRect){CGPointZero, img.size};
@@ -547,6 +583,32 @@ static BOOL EPTrimLandscape(void) {
     return UIDeviceOrientationIsLandscape(UIDevice.currentDevice.orientation);
 }
 
+// ВРЕМЕННО: один раз выписывает приватные методы затемнения обоев. Удалить после проверки
+static void EPDumpDimAPI(void) {
+    NSString *path = @"/var/mobile/Library/Caches/ep_dim.txt";
+    if ([NSFileManager.defaultManager fileExistsAtPath:path]) return;
+    NSMutableString *out = [NSMutableString stringWithFormat:@"iOS %@\n", UIDevice.currentDevice.systemVersion];
+    unsigned int classCount = 0;
+    Class *classes = objc_copyClassList(&classCount);
+    for (unsigned int i = 0; i < classCount; i++) {
+        NSString *cls = @(class_getName(classes[i]));
+        if (![cls hasPrefix:@"SB"] && ![cls hasPrefix:@"_SB"]) continue;
+        BOOL all = [cls containsString:@"WallpaperDim"] || [cls containsString:@"IconImageStyleConfiguration"];
+        if (all) [out appendFormat:@"class %@ : %s\n", cls, class_getName(class_getSuperclass(classes[i]))];
+        unsigned int count = 0;
+        Method *methods = class_copyMethodList(classes[i], &count);
+        for (unsigned int m = 0; m < count; m++) {
+            NSString *sel = NSStringFromSelector(method_getName(methods[m]));
+            NSString *low = sel.lowercaseString;
+            if (all || ([low containsString:@"wallpaper"] && [low containsString:@"dim"]))
+                [out appendFormat:@"%@ %@ %s\n", cls, sel, method_getTypeEncoding(methods[m])];
+        }
+        free(methods);
+    }
+    free(classes);
+    [out writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 #pragma mark - EPWindow
 
 @interface EPWindow : UIWindow
@@ -690,6 +752,7 @@ static BOOL EPTrimLandscape(void) {
     self.window.hidden = NO;
     [self build];
     [self syncHomeLayout];
+    EPDumpDimAPI(); // временная диагностика
     [self sleepCheck];         // старт мог произойти на заблокированном экране
     [self orientationChanged]; // или в ландшафте
 }
@@ -728,6 +791,7 @@ static BOOL EPTrimLandscape(void) {
         [nc addObserverForName:name object:nil queue:q usingBlock:^(NSNotification *n) {
             [EPIcons() removeAllObjects];
             [weakSelf syncHomeLayout];
+            [weakSelf syncStyle];
             [weakSelf redrawIcons];
         }];
 }
@@ -767,12 +831,18 @@ static BOOL EPTrimLandscape(void) {
             return EPIsDarkBySchedule(self.darkStart, self.darkEnd) ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
         case EPThemeSystem: break;
     }
-    return UIScreen.mainScreen.traitCollection.userInterfaceStyle; // оформление SpringBoard
+    // «Как в системе»: затемнённый рабочий стол важнее светлой темы iPhone
+    if (@available(iOS 18.0, *)) {
+        if (EPHomeBackdropDark()) return UIUserInterfaceStyleDark;
+    }
+    return UIScreen.mainScreen.traitCollection.userInterfaceStyle;
 }
 - (void)applyTheme {
     gStyle = [self effectiveStyle]; // до override: колбэк UIKit увидит уже новое значение
     // «Как в системе» — без override, тогда UIKit сам присылает traitCollectionDidChange:
-    UIUserInterfaceStyle forced = self.theme == EPThemeSystem ? UIUserInterfaceStyleUnspecified : gStyle;
+    // Без override только когда «Как в системе» совпала с темой iPhone
+    BOOL follow = self.theme == EPThemeSystem && gStyle == UIScreen.mainScreen.traitCollection.userInterfaceStyle;
+    UIUserInterfaceStyle forced = follow ? UIUserInterfaceStyleUnspecified : gStyle;
     gForcedStyle = forced;
     if (self.window.overrideUserInterfaceStyle != forced) self.window.overrideUserInterfaceStyle = forced;
     // Дублируем на материалы и пересоздаём effect (скрытое стекло с nil не трогаем)
@@ -1395,6 +1465,7 @@ static BOOL EPTrimLandscape(void) {
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     [[EPController shared] orientationChanged];
+    [[EPController shared] syncStyle];
     [[EPController shared] syncHomeLayout];
 }
 %end
