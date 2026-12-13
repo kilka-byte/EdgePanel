@@ -30,6 +30,25 @@
     [super setPreferenceValue:value specifier:specifier];
     if ([[specifier propertyForKey:@"id"] isEqualToString:@"THEME_CELL"]) [self updateLargeIconsCell:YES];
 }
+// Значения ползунков с двумя знаками (0.55, 4.50) ужимаются, а не обрезаются
+- (void)fitLabelsIn:(UIView *)view slider:(BOOL)inSlider {
+    inSlider = inSlider || [view isKindOfClass:UISlider.class];
+    if (inSlider && [view isKindOfClass:UILabel.class]) { // своя подпись PSSlider
+        ((UILabel *)view).adjustsFontSizeToFitWidth = YES;
+        ((UILabel *)view).minimumScaleFactor = 0.7;
+    }
+    for (UIView *sub in view.subviews) [self fitLabelsIn:sub slider:inSlider];
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [super tableView:tableView cellForRowAtIndexPath:indexPath];
+    if ([cell isKindOfClass:NSClassFromString(@"PSSliderTableCell")]) {
+        cell.detailTextLabel.adjustsFontSizeToFitWidth = YES;
+        cell.detailTextLabel.minimumScaleFactor = 0.7;
+        [cell layoutIfNeeded]; // подпись значения может создаваться при вёрстке
+        [self fitLabelsIn:cell slider:NO];
+    }
+    return cell;
+}
 // Сброс позиции полоски: правый край, центр Safe Area
 - (void)resetPosition {
     CFStringRef d = CFSTR("com.ilya.edgepanel");
