@@ -182,9 +182,9 @@ static UIVisualEffect *EPGlassEffect(void) {
         if ([cls respondsToSelector:@selector(new)]) return [cls new];
     }
     // iOS 15–18: плотный материал, при принудительной теме — её фиксированный вариант
-    UIBlurEffectStyle style = UIBlurEffectStyleSystemThickMaterial;
-    if (gForcedStyle == UIUserInterfaceStyleDark) style = UIBlurEffectStyleSystemThickMaterialDark;
-    else if (gForcedStyle == UIUserInterfaceStyleLight) style = UIBlurEffectStyleSystemThickMaterialLight;
+    UIBlurEffectStyle style = UIBlurEffectStyleSystemChromeMaterial;
+    if (gForcedStyle == UIUserInterfaceStyleDark) style = UIBlurEffectStyleSystemChromeMaterialDark;
+    else if (gForcedStyle == UIUserInterfaceStyleLight) style = UIBlurEffectStyleSystemChromeMaterialLight;
     return [UIBlurEffect effectWithStyle:style];
 }
 
@@ -192,7 +192,7 @@ static UIVisualEffect *EPGlassEffect(void) {
 static void EPRim(UIView *v) {
     if (EPGlassClass()) return; // у Liquid Glass блик свой
     UIColor *rim = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
-        return [UIColor colorWithWhite:1 alpha:t.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.14 : 0.35];
+        return [UIColor colorWithWhite:1 alpha:t.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.16 : 0.28];
     }];
     UITraitCollection *tc = [UITraitCollection traitCollectionWithUserInterfaceStyle:gStyle];
     v.layer.borderColor = [rim resolvedColorWithTraitCollection:tc].CGColor;
@@ -216,7 +216,6 @@ static void EPStyle(UIVisualEffectView *v, CGFloat r) {
     v.layer.cornerCurve = kCACornerCurveContinuous;
     v.layer.borderWidth = 0.5;
     EPRim(v);
-    v.contentView.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.12]; // объём
 }
 
 // Apple не рекомендует анимировать alpha у стекла: вместо этого анимируется сам effect
@@ -228,6 +227,76 @@ static void EPSetShown(UIVisualEffectView *v, BOOL shown) {
         v.alpha = shown ? 1 : 0;
     }
 }
+
+#pragma mark - Материал с внешней тенью
+
+// Сам blur обрезается (clipsToBounds), поэтому тень — соседний вью, повторяющий все изменения
+@interface EPGlassView : UIVisualEffectView
+@end
+
+// Плавное изменение контура внутри UIView-анимации: сами пути UIKit не анимирует
+static void EPSetPath(CALayer *layer, NSString *key, CGPathRef path) {
+    id old = [layer valueForKey:key];
+    [layer setValue:(__bridge id)path forKey:key];
+    NSTimeInterval duration = UIView.inheritedAnimationDuration;
+    if (!old || duration <= 0) return;
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:key];
+    a.fromValue = old;
+    a.duration = duration;
+    a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [layer addAnimation:a forKey:key];
+}
+
+@implementation EPGlassView { UIView *_shadow; CAShapeLayer *_cutout; CGRect _pathBounds; }
+- (void)didMoveToSuperview {
+    [super didMoveToSuperview];
+    if (!self.superview || _shadow || EPGlassClass()) return; // у Liquid Glass тень своя
+    _shadow = [UIView new];
+    _shadow.userInteractionEnabled = NO;
+    _shadow.layer.shadowColor = UIColor.blackColor.CGColor;
+    _shadow.layer.shadowOpacity = 0.20;
+    _shadow.layer.shadowRadius = 22;
+    _shadow.layer.shadowOffset = CGSizeMake(0, 8);
+    // Вырез под самим стеклом: иначе blur подхватит тень и помутнеет
+    _cutout = [CAShapeLayer layer];
+    _cutout.fillRule = kCAFillRuleEvenOdd;
+    _shadow.layer.mask = _cutout;
+    _pathBounds = CGRectNull;
+    UIView *lowest = self; // все тени лежат под всеми стёклами
+    for (UIView *v in self.superview.subviews)
+        if ([v isKindOfClass:EPGlassView.class]) { lowest = v; break; }
+    [self.superview insertSubview:_shadow belowSubview:lowest];
+    [self syncShadow];
+}
+- (void)syncShadow {
+    if (!_shadow) return;
+    _shadow.bounds = self.bounds;
+    _shadow.center = self.center;
+    _shadow.transform = self.transform;
+    _shadow.alpha = self.effect ? self.alpha : 0;
+    _shadow.hidden = self.hidden;
+    CGRect b = _shadow.bounds;
+    if (CGRectEqualToRect(b, _pathBounds)) return; // путь пересчитывается только при смене размера
+    _pathBounds = b;
+    UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:b cornerRadius:kEPCorner];
+    UIBezierPath *outside = [UIBezierPath bezierPathWithRect:CGRectInset(b, -64, -64)];
+    [outside appendPath:shape];
+    EPSetPath(_shadow.layer, @"shadowPath", shape.CGPath);
+    EPSetPath(_cutout, @"path", outside.CGPath);
+}
+- (void)setFrame:(CGRect)frame { [super setFrame:frame]; [self syncShadow]; }
+- (void)setBounds:(CGRect)bounds { [super setBounds:bounds]; [self syncShadow]; }
+- (void)setCenter:(CGPoint)center { [super setCenter:center]; [self syncShadow]; }
+- (void)setTransform:(CGAffineTransform)transform { [super setTransform:transform]; [self syncShadow]; }
+- (void)setAlpha:(CGFloat)alpha { [super setAlpha:alpha]; [self syncShadow]; }
+- (void)setHidden:(BOOL)hidden { [super setHidden:hidden]; [self syncShadow]; }
+- (void)setEffect:(UIVisualEffect *)effect { [super setEffect:effect]; [self syncShadow]; }
+- (void)removeFromSuperview {
+    [_shadow removeFromSuperview];
+    _shadow = nil; _cutout = nil;
+    [super removeFromSuperview];
+}
+@end
 
 #pragma mark - Иконки
 
@@ -1057,7 +1126,7 @@ static BOOL EPTrimLandscape(void) {
 // Создаётся только на время показа
 - (void)buildPanel {
     if (self.panel) return;
-    self.panel = [[UIVisualEffectView alloc] initWithEffect:EPGlassEffect()];
+    self.panel = [[EPGlassView alloc] initWithEffect:EPGlassEffect()];
     self.panel.overrideUserInterfaceStyle = self.window.overrideUserInterfaceStyle;
     EPStyle(self.panel, kEPCorner); self.panel.hidden = YES;
     UICollectionViewFlowLayout *fl = [UICollectionViewFlowLayout new];
@@ -1222,7 +1291,7 @@ static BOOL EPTrimLandscape(void) {
     [self.grid reloadData];
 }
 - (void)buildCard {
-    self.card = [[UIVisualEffectView alloc] initWithEffect:EPGlassEffect()];
+    self.card = [[EPGlassView alloc] initWithEffect:EPGlassEffect()];
     self.card.overrideUserInterfaceStyle = self.window.overrideUserInterfaceStyle;
     EPStyle(self.card, kEPCorner);
     // Системное поле поиска
