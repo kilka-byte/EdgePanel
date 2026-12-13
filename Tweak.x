@@ -94,6 +94,7 @@ typedef NS_ENUM(NSInteger, EPTheme) { EPThemeSystem = 0, EPThemeLight = 1, EPThe
 
 static NSArray<NSDictionary *> *gApps;  // список [{id,name}] без иконок; только main thread
 static UIUserInterfaceStyle gStyle;     // эффективный стиль твика; 0 = ещё не вычислен
+static UIUserInterfaceStyle gForcedStyle; // override темы; Unspecified = системная
 static BOOL gSystemTheme;               // тема «Как в системе»: вид значков задаёт рабочий стол
 static __weak UIWindow *gPrevKey;       // ключевое окно SpringBoard до открытия клавиатуры
 
@@ -173,14 +174,28 @@ static Class EPGlassClass(void) {
     return Nil;
 }
 
-static UIVisualEffect *EPGlassEffect(UIBlurEffectStyle fallback) {
+static UIVisualEffect *EPGlassEffect(void) {
     Class cls = EPGlassClass();
     if (cls) {
         SEL make = NSSelectorFromString(@"effectWithStyle:"); // 0 = regular
         if ([cls respondsToSelector:make]) return ((id (*)(id, SEL, NSInteger))objc_msgSend)(cls, make, 0);
         if ([cls respondsToSelector:@selector(new)]) return [cls new];
     }
-    return [UIBlurEffect effectWithStyle:fallback];
+    // iOS 15–18: плотный материал, при принудительной теме — её фиксированный вариант
+    UIBlurEffectStyle style = UIBlurEffectStyleSystemThickMaterial;
+    if (gForcedStyle == UIUserInterfaceStyleDark) style = UIBlurEffectStyleSystemThickMaterialDark;
+    else if (gForcedStyle == UIUserInterfaceStyleLight) style = UIBlurEffectStyleSystemThickMaterialLight;
+    return [UIBlurEffect effectWithStyle:style];
+}
+
+// Блик по контуру. CGColor не следует за темой сам, поэтому цвет разрешается явно
+static void EPRim(UIView *v) {
+    if (EPGlassClass()) return; // у Liquid Glass блик свой
+    UIColor *rim = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
+        return [UIColor colorWithWhite:1 alpha:t.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.14 : 0.35];
+    }];
+    UITraitCollection *tc = [UITraitCollection traitCollectionWithUserInterfaceStyle:gStyle];
+    v.layer.borderColor = [rim resolvedColorWithTraitCollection:tc].CGColor;
 }
 
 // Форма материала. Стекло игнорирует layer.cornerRadius, ему нужен cornerConfiguration
@@ -200,13 +215,14 @@ static void EPStyle(UIVisualEffectView *v, CGFloat r) {
     v.layer.cornerRadius = r;
     v.layer.cornerCurve = kCACornerCurveContinuous;
     v.layer.borderWidth = 0.5;
-    v.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.12].CGColor;
+    EPRim(v);
+    v.contentView.backgroundColor = [UIColor.systemBackgroundColor colorWithAlphaComponent:0.12]; // объём
 }
 
 // Apple не рекомендует анимировать alpha у стекла: вместо этого анимируется сам effect
 static void EPSetShown(UIVisualEffectView *v, BOOL shown) {
     if (EPGlassClass()) {
-        v.effect = shown ? EPGlassEffect(UIBlurEffectStyleSystemMaterial) : nil;
+        v.effect = shown ? EPGlassEffect() : nil;
         v.contentView.alpha = shown ? 1 : 0;
     } else {
         v.alpha = shown ? 1 : 0;
@@ -757,7 +773,15 @@ static BOOL EPTrimLandscape(void) {
     gStyle = [self effectiveStyle]; // до override: колбэк UIKit увидит уже новое значение
     // «Как в системе» — без override, тогда UIKit сам присылает traitCollectionDidChange:
     UIUserInterfaceStyle forced = self.theme == EPThemeSystem ? UIUserInterfaceStyleUnspecified : gStyle;
+    gForcedStyle = forced;
     if (self.window.overrideUserInterfaceStyle != forced) self.window.overrideUserInterfaceStyle = forced;
+    // Дублируем на материалы и пересоздаём effect (скрытое стекло с nil не трогаем)
+    for (UIVisualEffectView *v in @[self.panel ?: (id)NSNull.null, self.card ?: (id)NSNull.null]) {
+        if (![v isKindOfClass:UIVisualEffectView.class]) continue;
+        v.overrideUserInterfaceStyle = forced;
+        if (v.effect) v.effect = EPGlassEffect();
+        EPRim(v);
+    }
 }
 // Перерисовка видимых ячеек кроссфейдом: картинки рендерятся синхронно, пустых кадров нет
 - (void)redrawIcons {
@@ -995,7 +1019,8 @@ static BOOL EPTrimLandscape(void) {
 // Создаётся только на время показа
 - (void)buildPanel {
     if (self.panel) return;
-    self.panel = [[UIVisualEffectView alloc] initWithEffect:EPGlassEffect(UIBlurEffectStyleSystemMaterial)];
+    self.panel = [[UIVisualEffectView alloc] initWithEffect:EPGlassEffect()];
+    self.panel.overrideUserInterfaceStyle = self.window.overrideUserInterfaceStyle;
     EPStyle(self.panel, kEPCorner); self.panel.hidden = YES;
     UICollectionViewFlowLayout *fl = [UICollectionViewFlowLayout new];
     fl.itemSize = [self isEffectiveLargeIcons] ? CGSizeMake(80, 64) : CGSizeMake(70, 74); fl.minimumLineSpacing = 6; fl.sectionInset = UIEdgeInsetsMake(4, 8, 4, 8);
@@ -1159,7 +1184,8 @@ static BOOL EPTrimLandscape(void) {
     [self.grid reloadData];
 }
 - (void)buildCard {
-    self.card = [[UIVisualEffectView alloc] initWithEffect:EPGlassEffect(UIBlurEffectStyleSystemMaterial)];
+    self.card = [[UIVisualEffectView alloc] initWithEffect:EPGlassEffect()];
+    self.card.overrideUserInterfaceStyle = self.window.overrideUserInterfaceStyle;
     EPStyle(self.card, kEPCorner);
     // Системное поле поиска
     UISearchTextField *tf = [UISearchTextField new];
