@@ -45,7 +45,7 @@ static const CGFloat kEPCardSlide     = 70;
 
 // Жесты
 static const CGFloat kEPOpenSwipe     = 10;
-static const CGFloat kEPLargeHomeIcon = 68;   // обычные значки iPhone 60–64 pt, крупные заметно больше
+static const CGFloat kEPLargeHomeIcon = 66;   // обычные значки iPhone не шире 64 pt
 static const CGFloat kEPCloseSwipe    = 28;
 
 // Тёмный вариант иконки (iOS 15–17): светлые иконки затемняются сильнее тёмных
@@ -374,26 +374,44 @@ static UIImage *EPIcon(NSString *bid, CGFloat sz) {
 
 typedef struct { CGSize size; CGFloat scale, radius; } EPImageInfo; // раскладка SBIconImageInfo
 
-// Публичного флага «Крупные» нет: измеряем значок на самом рабочем столе
+// Значок из сетки рабочего стола: в Dock и App Library подписей нет никогда, по ним судить нельзя
+static BOOL EPIsRootIconView(UIView *v) {
+    NSString *loc = EPGet(v, @"location") ?: EPGet(v, @"iconLocation");
+    if ([loc isKindOfClass:NSString.class]) return [loc containsString:@"Root"];
+    for (UIView *p = v.superview; p; p = p.superview) { // запасная проверка по предкам
+        NSString *n = NSStringFromClass(p.class);
+        if ([n containsString:@"Dock"] || [n containsString:@"Library"]) return NO;
+    }
+    return YES;
+}
+
+// «Крупные» на iOS 18: подписи отключены или значок не уже kEPLargeHomeIcon
 static BOOL EPHomeUsesLargeIcons(void) {
+    static BOOL last = NO; // пока значков не видно, сохраняем прошлый ответ
     if (@available(iOS 18.0, *)) {
         if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone) return NO;
         id ic = EPSharedIconController();
-        if (![ic isKindOfClass:UIViewController.class] || ![(UIViewController *)ic isViewLoaded]) return NO;
-        NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:[(UIViewController *)ic view]];
+        NSMutableArray<UIView *> *queue = [NSMutableArray array];
+        for (id vc in @[EPGet(EPGet(ic, @"iconManager"), @"rootFolderController") ?: NSNull.null, ic ?: NSNull.null])
+            if ([vc isKindOfClass:UIViewController.class] && [vc isViewLoaded]) [queue addObject:[(UIViewController *)vc view]];
         Class iconView = objc_getClass("SBIconView");
         SEL info = NSSelectorFromString(@"iconImageInfo");
-        for (NSUInteger i = 0; i < queue.count && i < 600; i++) { // обход в ширину с пределом
+        SEL area = NSSelectorFromString(@"allowsLabelArea"), alpha = NSSelectorFromString(@"iconLabelAlpha");
+        for (NSUInteger i = 0; i < queue.count && i < 2000; i++) { // обход в ширину с пределом
             UIView *v = queue[i];
-            if (iconView && [v isKindOfClass:iconView] && [v respondsToSelector:info] &&
-                [v methodSignatureForSelector:info].methodReturnLength == sizeof(EPImageInfo)) {
-                CGFloat w = ((EPImageInfo (*)(id, SEL))objc_msgSend)(v, info).size.width;
-                if (w >= 40 && w <= 90) return w >= kEPLargeHomeIcon; // виджеты и миниатюры отсеиваются
-            }
-            [queue addObjectsFromArray:v.subviews];
+            if (!iconView || ![v isKindOfClass:iconView]) { [queue addObjectsFromArray:v.subviews]; continue; }
+            if (!EPIsRootIconView(v)) continue;
+            CGFloat w = 0;
+            if ([v respondsToSelector:info] && [v methodSignatureForSelector:info].methodReturnLength == sizeof(EPImageInfo))
+                w = ((EPImageInfo (*)(id, SEL))objc_msgSend)(v, info).size.width;
+            if (w > 90) continue; // виджет
+            BOOL noLabel = ([v respondsToSelector:area] && !((BOOL (*)(id, SEL))objc_msgSend)(v, area)) ||
+                           ([v respondsToSelector:alpha] && ((CGFloat (*)(id, SEL))objc_msgSend)(v, alpha) < 0.05);
+            last = noLabel || w >= kEPLargeHomeIcon;
+            return last;
         }
     }
-    return NO;
+    return last;
 }
 
 #pragma mark - Список приложений
@@ -605,6 +623,7 @@ static BOOL EPTrimLandscape(void) {
 - (void)layout;
 - (void)syncStyle;
 - (void)orientationChanged;
+- (void)syncHomeLayout;
 - (void)closePanelAnimated:(BOOL)animated;
 @end
 
@@ -654,6 +673,7 @@ static BOOL EPTrimLandscape(void) {
     [self observe];
     self.window.hidden = NO;
     [self build];
+    [self syncHomeLayout];
     [self sleepCheck];         // старт мог произойти на заблокированном экране
     [self orientationChanged]; // или в ландшафте
 }
@@ -691,6 +711,7 @@ static BOOL EPTrimLandscape(void) {
     for (NSString *name in @[@"SBHIconImageAppearanceDidChangeNotification", @"SBIconImageStyleDidChangeNotification"])
         [nc addObserverForName:name object:nil queue:q usingBlock:^(NSNotification *n) {
             [EPIcons() removeAllObjects];
+            [weakSelf syncHomeLayout];
             [weakSelf redrawIcons];
         }];
 }
@@ -757,6 +778,7 @@ static BOOL EPTrimLandscape(void) {
 // Изменение настроек из Preferences, без респринга
 - (void)reload {
     [self loadPrefs];
+    [self syncHomeLayout];
     [self syncStyle];
     [self applyState];
     [self collapseNow];
@@ -779,6 +801,18 @@ static BOOL EPTrimLandscape(void) {
     BOOL visible = self.enabled && !self.asleep && !self.landscape;
     self.window.hidden = !visible;
     if (!visible) [self collapseNow];
+}
+// Размер значков рабочего стола изменился — перестраиваем открытое меню
+- (void)syncHomeLayout {
+    BOOL large = EPHomeUsesLargeIcons();
+    if (self.homeLarge == large) return;
+    self.homeLarge = large;
+    ((UICollectionViewFlowLayout *)self.pinned.collectionViewLayout).itemSize =
+        [self isEffectiveLargeIcons] ? CGSizeMake(80, 64) : CGSizeMake(70, 74);
+    [self.pinned.collectionViewLayout invalidateLayout];
+    [self layout]; // панель и карточка; itemSize сетки считает layoutCard
+    [self.pinned reloadData]; // новый размер картинок и подписи
+    [self.grid reloadData];
 }
 - (void)orientationChanged {
     if (!self.window) return;
@@ -1029,7 +1063,7 @@ static BOOL EPTrimLandscape(void) {
     if (@available(iOS 18.0, *)) [EPIcons() removeAllObjects]; // вид системных иконок мог измениться
     [self syncStyle]; // смена расписания/системной темы учитывается здесь
     [self pruneApps];
-    if (self.theme == EPThemeSystem) self.homeLarge = EPHomeUsesLargeIcons(); // до построения панели
+    [self syncHomeLayout]; // до построения панели
     [self buildPanel];
     [self.pinned reloadData];
     [self refreshButtons];
@@ -1335,6 +1369,7 @@ static BOOL EPTrimLandscape(void) {
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     [[EPController shared] orientationChanged];
+    [[EPController shared] syncHomeLayout];
 }
 %end
 
