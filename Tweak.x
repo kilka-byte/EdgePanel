@@ -323,40 +323,35 @@ static UIImage *EPHomeScreenIcon(NSString *bid, EPIconLook look, id appearance, 
     return nil;
 }
 
-// Читает BOOL/NSInteger-геттер, проверив тип: вызывать его как id (EPGet) нельзя
-static BOOL EPReadNumber(id target, NSString *name, NSInteger *out) {
+// BOOL-геттер без аргументов или с одним объектом; NO в found, если метода нет
+static BOOL EPBool(id target, NSString *name, id arg, BOOL *found) {
     SEL sel = NSSelectorFromString(name);
-    if (![target respondsToSelector:sel]) return NO;
-    char type = [target methodSignatureForSelector:sel].methodReturnType[0];
-    if (type == 'B' || type == 'c') *out = ((BOOL (*)(id, SEL))objc_msgSend)(target, sel);
-    else if (type == 'q' || type == 'Q') *out = ((NSInteger (*)(id, SEL))objc_msgSend)(target, sel);
-    else return NO;
-    return YES;
+    *found = [target respondsToSelector:sel];
+    if (!*found) return NO;
+    if ([name hasSuffix:@":"]) return ((BOOL (*)(id, SEL, id))objc_msgSend)(target, sel, arg);
+    return ((BOOL (*)(id, SEL))objc_msgSend)(target, sel);
+}
+
+// Состояние «солнца» (методы из дампа iOS 18.2): берётся первый доступный источник
+static BOOL EPHomeWallpaperDimmed(void) {
+    id ic = EPSharedIconController(), mgr = EPGet(ic, @"iconManager");
+    BOOL found = NO;
+    BOOL dim = EPBool(mgr, @"currentHomeScreenWallpaperDimState", nil, &found);
+    if (found) return dim;
+    dim = EPBool(ic, @"isHomeScreenWallpaperDimmedForIconManager:", mgr, &found);
+    if (found) return dim;
+    Class cls = objc_getClass("SBWallpaperController");
+    if (![cls respondsToSelector:@selector(sharedInstance)]) return NO;
+    id wallpaper = ((id (*)(id, SEL))objc_msgSend)(cls, @selector(sharedInstance));
+    return EPBool(wallpaper, @"homeScreenWallpaperDimming", nil, &found);
 }
 
 // Тёмная ли подложка рабочего стола («солнце» или тёмные значки)
 static BOOL EPHomeBackdropDark(void) {
+    if (EPHomeWallpaperDimmed()) return YES;
     id appearance = nil;
     UIColor *tint = nil;
-    EPIconLook look = EPHomeLook(&appearance, &tint);
-    NSMutableArray *targets = [NSMutableArray array];
-    if (appearance) [targets addObject:appearance];
-    id conf = EPHomeProperty(@[@"effectiveIconImageStyleConfiguration", @"currentIconImageStyleConfiguration"]);
-    if (conf) [targets addObject:conf];
-    id ic = EPSharedIconController(), mgr = EPGet(ic, @"iconManager");
-    if (ic) [targets addObject:ic];
-    if (mgr) [targets addObject:mgr];
-    if ([ic isKindOfClass:UIViewController.class])
-        for (UIViewController *p = [(UIViewController *)ic parentViewController]; p; p = p.parentViewController) [targets addObject:p];
-    // Имена флага «солнца» предположительные: уточняются по ep_dim.txt
-    NSArray *flags = @[@"isWallpaperDimmed", @"wallpaperDimmed", @"isWallpaperDimmingEnabled",
-                       @"wallpaperDimmingEnabled", @"dimsWallpaper", @"prefersDimmedWallpaper"];
-    NSInteger value = 0;
-    for (id target in targets)
-        for (NSString *name in flags)
-            if (EPReadNumber(target, name, &value) && value) return YES;
-    if (EPReadNumber(appearance, @"userInterfaceStyle", &value) && value == UIUserInterfaceStyleDark) return YES;
-    return look == EPIconLookDark;
+    return EPHomeLook(&appearance, &tint) == EPIconLookDark;
 }
 
 // Программное тонирование: обесцветить, умножить на оттенок, вернуть исходную альфу
@@ -583,32 +578,6 @@ static BOOL EPTrimLandscape(void) {
     return UIDeviceOrientationIsLandscape(UIDevice.currentDevice.orientation);
 }
 
-// ВРЕМЕННО: один раз выписывает приватные методы затемнения обоев. Удалить после проверки
-static void EPDumpDimAPI(void) {
-    NSString *path = @"/var/mobile/Library/Caches/ep_dim.txt";
-    if ([NSFileManager.defaultManager fileExistsAtPath:path]) return;
-    NSMutableString *out = [NSMutableString stringWithFormat:@"iOS %@\n", UIDevice.currentDevice.systemVersion];
-    unsigned int classCount = 0;
-    Class *classes = objc_copyClassList(&classCount);
-    for (unsigned int i = 0; i < classCount; i++) {
-        NSString *cls = @(class_getName(classes[i]));
-        if (![cls hasPrefix:@"SB"] && ![cls hasPrefix:@"_SB"]) continue;
-        BOOL all = [cls containsString:@"WallpaperDim"] || [cls containsString:@"IconImageStyleConfiguration"];
-        if (all) [out appendFormat:@"class %@ : %s\n", cls, class_getName(class_getSuperclass(classes[i]))];
-        unsigned int count = 0;
-        Method *methods = class_copyMethodList(classes[i], &count);
-        for (unsigned int m = 0; m < count; m++) {
-            NSString *sel = NSStringFromSelector(method_getName(methods[m]));
-            NSString *low = sel.lowercaseString;
-            if (all || ([low containsString:@"wallpaper"] && [low containsString:@"dim"]))
-                [out appendFormat:@"%@ %@ %s\n", cls, sel, method_getTypeEncoding(methods[m])];
-        }
-        free(methods);
-    }
-    free(classes);
-    [out writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-}
-
 #pragma mark - EPWindow
 
 @interface EPWindow : UIWindow
@@ -752,7 +721,6 @@ static void EPDumpDimAPI(void) {
     self.window.hidden = NO;
     [self build];
     [self syncHomeLayout];
-    EPDumpDimAPI(); // временная диагностика
     [self sleepCheck];         // старт мог произойти на заблокированном экране
     [self orientationChanged]; // или в ландшафте
 }
@@ -1494,6 +1462,16 @@ static void EPHomeBarPulled(void) {
 %end
 %end
 
+// Нажатие «солнца»: подложка перекрашивается сразу, без переоткрытия панели
+%group EPWallpaperSun
+%hook SBHIconManager
+- (void)toggleHomeScreenWallpaperDim:(id)sender {
+    %orig;
+    [[EPController shared] syncStyle];
+}
+%end
+%end
+
 %ctor {
     if (access(EP_OFF_FILE, F_OK) == 0) return; // твик отключён защитой
     int fails = 0;
@@ -1508,6 +1486,11 @@ static void EPHomeBarPulled(void) {
     f = fopen(EP_GUARD_FILE, "w"); // счётчик пишется до установки хуков
     if (f) { fprintf(f, "%d", fails + 1); fclose(f); }
     %init;
+    // «Солнце» есть только на iOS 18+: хук ставится, если метод существует
+    Class im = objc_getClass("SBHIconManager");
+    if (im && class_getInstanceMethod(im, NSSelectorFromString(@"toggleHomeScreenWallpaperDim:"))) {
+        %init(EPWallpaperSun);
+    }
     // Приватный API: хук ставится, только если класс и метод существуют
     Class gm = objc_getClass("SBFluidSwitcherGestureManager");
     if (gm && class_getInstanceMethod(gm, NSSelectorFromString(@"grabberTongueBeganPulling:withDistance:andVelocity:andGesture:"))) {
